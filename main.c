@@ -244,7 +244,7 @@ int *const TARGET_LED    = (int *)0x30000048;
 
 /******************************************************************************************/
 #define FREQ         100  // 100, Operation frequency in Mz
-#define LOOP_HZ     1000  // 200, Hz of main loop
+#define LOOP_HZ     1500  // 200, Hz of main loop
 #define PWM_BASE      38  //  40, 
 #define V_MIN          0  //   0, PWM Min
 #define V_MAX        110  // 100, PWM Max (V_MAX + PWM_BASE is the real max)
@@ -417,28 +417,48 @@ int main() {
         }
         char buf[32];
         if (print_enable) {
-            st7789_set_pos(4,0); sprintf_(buf, "%2d\n", param_select);    LCD_prints(buf);
-            st7789_set_pos(4, 1); sprintf_(buf, "%7.2f\n",roll);    LCD_prints(buf);
-            st7789_set_pos(4, 2); sprintf_(buf, "%9.2f\n",  power); LCD_prints(buf);
-            st7789_set_pos(4, 3); sprintf_(buf, "%9.2f\n",  pwm);   LCD_prints(buf);
-            st7789_set_pos(4, 5); sprintf_(buf, "%7.2f\n",p.target);LCD_prints_color(buf, COLOR_CYAN);
-            st7789_set_pos(4, 6); sprintf_(buf, "%7.2f\n",  p.Kp);  LCD_prints_color(buf, COLOR_CYAN);
-            st7789_set_pos(4, 7); sprintf_(buf, "%7.2f\n",  p.Ki);  LCD_prints_color(buf, COLOR_CYAN);
-            st7789_set_pos(4, 8); sprintf_(buf, "%7.2f\n",  p.Kd);  LCD_prints_color(buf, COLOR_CYAN);
+            int disp_sel = loops % 11;
+            if (disp_sel == 0){
+                st7789_set_pos(4,0); sprintf_(buf, "%2d\n", param_select);    LCD_prints(buf);
+            } else if (disp_sel == 1){
+                st7789_set_pos(4, 1); sprintf_(buf, "%3.1f\n",roll);    LCD_prints(buf);
+            } else if (disp_sel == 2){
+                st7789_set_pos(4, 2); sprintf_(buf, "%4.1f\n",  power); LCD_prints(buf);
+            } else if (disp_sel == 3){
+                st7789_set_pos(4, 3); sprintf_(buf, "%4.1f\n",  pwm);   LCD_prints(buf);
+            } else if (disp_sel == 4){
+                st7789_set_pos(4, 5); sprintf_(buf, "%4.1f\n",p.target);LCD_prints_color(buf, COLOR_CYAN);
+            } else if (disp_sel == 5){
+                st7789_set_pos(4, 6); sprintf_(buf, "%4.1f\n",  p.Kp);  LCD_prints_color(buf, COLOR_CYAN);
+            } else if (disp_sel == 6){
+                st7789_set_pos(4, 7); sprintf_(buf, "%4.1f\n",  p.Ki);  LCD_prints_color(buf, COLOR_CYAN);
+            } else if (disp_sel == 7){
+                st7789_set_pos(4, 8); sprintf_(buf, "%4.1f\n",  p.Kd);  LCD_prints_color(buf, COLOR_CYAN);
+            } else if (disp_sel == 8){
+                st7789_set_pos(4, 9); sprintf_(buf, "%3.1f\n",  p.pwm_base);LCD_prints_color(buf, COLOR_YELLOW);
+            } else if (disp_sel == 9){
+                st7789_set_pos(4,10); sprintf_(buf, "%3.1f\n",  p.Vmax);  LCD_prints_color(buf, COLOR_YELLOW);
+            } else {
+                st7789_set_pos(4,11); sprintf_(buf, "%4d\n", (FREQ * 100000)/(t1 - t2)); LCD_prints(buf); // timer cycle on 100sec  / timer cycle on 100 loop = amount of loop on 1sec
+            }                                                                                                           // } else
     //        st7789_set_pos(8, 6); sprintf_(buf, "%7.2f\n",  P);    LCD_prints_color(buf, COLOR_CYAN);
     //        st7789_set_pos(8, 7); sprintf_(buf, "%7.2f\n",  I);    LCD_prints_color(buf, COLOR_CYAN);
     //        st7789_set_pos(8, 8); sprintf_(buf, "%7.2f\n",  D);    LCD_prints_color(buf, COLOR_CYAN);
-            st7789_set_pos(4, 9); sprintf_(buf, "%7.2f\n",  p.pwm_base);LCD_prints_color(buf, COLOR_YELLOW);
-            st7789_set_pos(4,10); sprintf_(buf, "%7.2f\n",  p.Vmax);  LCD_prints_color(buf, COLOR_YELLOW);
             //st7789_set_pos(5,11); sprintf_(buf, "%10d\n", loops);   LCD_prints(buf);
             //st7789_set_pos(5,12); sprintf_(buf, "%10d\n", timer);   LCD_prints(buf);
-            st7789_set_pos(4,11); sprintf_(buf, "%10d\n", (FREQ * 100000)/(t1 - t2)); LCD_prints(buf); // timer cycle on 100sec  / timer cycle on 100 loop = amount of loop on 1sec
     //      st7789_set_pos(2,14);
     //        if (motor_ctrl==0) LCD_prints_color("*** STOP***\n", COLOR_RED);
     //      if (motor_ctrl==1) LCD_prints_color("*** FWD ***\n", COLOR_CYAN);
     //      if (motor_ctrl==2) LCD_prints_color("*** REV ***\n", COLOR_BLACK);
         } else {
-            st7789_set_pos(4,11); sprintf_(buf, "%4d\n", (FREQ * 100000)/(t1 - t2)); LCD_prints(buf);
+            int disp_sel = loops % 3;
+            if (disp_sel == 0){
+                st7789_set_pos(4, 1); sprintf_(buf, "%3.1f\n",roll);    LCD_prints(buf);
+            } else if (disp_sel == 1){
+                st7789_set_pos(4, 2); sprintf_(buf, "%4.1f\n",  power); LCD_prints(buf);
+            } else {
+                st7789_set_pos(4,11); sprintf_(buf, "%4d\n", (FREQ * 100000)/(t1 - t2)); LCD_prints(buf);
+            }
         }
         /****************************************************************************/        
         

@@ -353,12 +353,18 @@ localparam [3:0] IDLE        = 4'd0,
 //                  DATA_SETUP_TIME  =  2,  //Time needed before posedge of scl 
 //                  DATA_HOLD_TIME   =  3,  //Time after negedge that scl is held
 //                  STOP_IND_SETUP   = 60;  //Time after posedge of scl before stop occurs
-localparam [15:0] DIV_CLK = (`CLK_FREQ_MHZ*1000 / 800) + 1;
-localparam [7:0]  START_IND_SETUP  = (70 * `CLK_FREQ_MHZ) / 100 + 1,
-                  START_IND_HOLD   = (60 * `CLK_FREQ_MHZ) / 100 + 1,
-                  DATA_SETUP_TIME  = ( 2 * `CLK_FREQ_MHZ) / 100 + 1,
-                  DATA_HOLD_TIME   = ( 3 * `CLK_FREQ_MHZ) / 100 + 1,
-                  STOP_IND_SETUP   = DIV_CLK - (START_IND_SETUP + START_IND_HOLD + DATA_SETUP_TIME + DATA_HOLD_TIME);
+// localparam [15:0] DIV_CLK = (`CLK_FREQ_MHZ*1000 / 800) + 1;
+// localparam [7:0]  START_IND_SETUP  = (70 * `CLK_FREQ_MHZ) / 100 + 1,
+//                   START_IND_HOLD   = (60 * `CLK_FREQ_MHZ) / 100 + 1,
+//                   DATA_SETUP_TIME  = ( 2 * `CLK_FREQ_MHZ) / 100 + 1,
+//                   DATA_HOLD_TIME   = ( 3 * `CLK_FREQ_MHZ) / 100 + 1,
+//                   STOP_IND_SETUP   = DIV_CLK - (START_IND_HOLD + DATA_SETUP_TIME + DATA_HOLD_TIME);
+localparam [15:0] DIV_CLK = 16'd210;
+localparam [7:0]  START_IND_SETUP  = 120,
+                  START_IND_HOLD   = 95,
+                  DATA_SETUP_TIME  = 2,
+                  DATA_HOLD_TIME   = 40,//18,
+                  STOP_IND_SETUP   = 95;
                   
 `ifndef DEBUG
 reg [3:0]  state;

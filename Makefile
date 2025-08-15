@@ -82,6 +82,17 @@ bit:
 	cp -f vivado/main.runs/impl_1/main.bit build/.
 	cp -f vivado/main.runs/impl_1/main.bin build/.
 
+lint:
+	@if [ ! -f memi.txt ] || [ ! -f memd.txt ]; then \
+		echo "Please run 'make prog' first."; \
+		exit 1; \
+	fi
+	@if [ ! -f build.tcl ]; then \
+		echo "Plese run 'make init' first."; \
+		exit 1; \
+	fi
+	$(VIVADO) -mode batch -source lint.tcl -tclargs $(TCL_ARG)
+
 vpp:
 	$(VPP) -c --mode hls --config constr/cfu_hls.cfg --work_dir vitis
 	if [ -d cfu ]; then rm -rf cfu; fi

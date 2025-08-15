@@ -548,16 +548,24 @@ module tb6612fng (
     assign in1_o  = r_motor_ctrl[17];
     assign in2_o  = r_motor_ctrl[16];
 
-    reg [31:0] r_cnt = 0;
-    always@(posedge clk_i) r_cnt <= r_cnt + 1;
+    reg [27:0] r_init_cnt = 0;
+    always@(posedge clk_i) r_init_cnt <= r_init_cnt + 1;
+    reg [10:0] r_cnt = 0;
+    //always@(posedge clk_i) r_cnt <= r_cnt + 1;
+    always@(posedge clk_i) begin
+        if (r_cnt == {8'd254, 3'b111}) r_cnt <= 'h0;
+        else r_cnt <= r_cnt + 1;
+    end
 
     reg r_motor_stby = 0;
-    always@(posedge clk_i) if(r_cnt[27]) r_motor_stby <= 1;
+    always@(posedge clk_i) if(r_init_cnt[27]) r_motor_stby <= 1;
     assign stby_o = r_motor_stby;
 
+    assign pwm_o = {r_cnt[10:3] < r_motor_ctrl[7:0]};
+
     // hoge MHz x 2048 cycle is PWM freq = ~100kHz (at freq < 204MHz)
-    wire [10:0] dutyx8 = {r_motor_ctrl[7:0], 3'b111};
-    assign pwm_o  = (r_cnt[10:0] <= dutyx4);
+    // wire [10:0] dutyx8 = {r_motor_ctrl[7:0], 3'b111};
+    // assign pwm_o  = (r_cnt[10:0] <= dutyx4);
 endmodule
 
 `resetall
