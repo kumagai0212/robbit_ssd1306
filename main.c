@@ -253,7 +253,7 @@ int *const TARGET_LED    = (int *)0x30000048;
 #define STOPTHETA     50  //  20, stop angle difference from target
 #define LOOP_INIT    500  // 400, 
 /******************************************************************************************/
-#define TARGET       164  // -71   // default:2.0 : pendulum target angle, horiazon = 0.0
+#define TARGET       -60  // -71   // default:2.0 : pendulum target angle, horiazon = 0.0
 #define P_GAIN      1200  // 2000  // default:800
 #define I_GAIN      3000  // 3000  // default:200
 #define D_GAIN        50  // 50    // default: 75
@@ -354,7 +354,7 @@ int main() {
 
         /***** change parameter by bush button *****/
         /****************************************************************************/
-        if (loops%100==0){
+        if (loops%10==0){
             
             button = *(BUTTON_ADDR);  // check button pushing
 
@@ -417,7 +417,7 @@ int main() {
         }
         char buf[32];
         if (print_enable) {
-            int disp_sel = loops % 11;
+            int disp_sel = loops % 100;
             if (disp_sel == 0){
                 st7789_set_pos(4,0); sprintf_(buf, "%2d\n", param_select);    LCD_prints(buf);
             } else if (disp_sel == 1){
@@ -472,8 +472,8 @@ int main() {
 #endif
 
         while(1){ ///// delay
-            timer = *(MPU_ADDR_TIME);
             // FREQ * 1000 = cycle of 1sec on timer [timer_cycle/sec]
+            timer = *(MPU_ADDR_TIME);
             if (abs(timer - pre_timer + 1) >= ((FREQ * 1000)/LOOP_HZ)) break;
         }
         pre_timer = timer;
