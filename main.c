@@ -36,12 +36,13 @@ class Madgwick
     public:
         Madgwick(void);
         void begin(float sampleFrequency) { invSampleFreq = 1.0f / sampleFrequency; }
+        void setGain(float gain) { beta = gain; } // add my function 2024-12-5
         void updateIMU(float gx, float gy, float gz, float ax, float ay, float az);
         float getRoll()
         {
             if (!anglesComputed)
                 computeAngles();
-            return roll * 57.29578f;
+            return roll * 57.29578f; //radian->degree
         }
         float getPitch()
         {
@@ -228,13 +229,6 @@ int *const MPU_ADDR_ayax = (int *)0x30000000;
 int *const MPU_ADDR_gxaz = (int *)0x30000004;
 int *const MPU_ADDR_gzgy = (int *)0x30000008;
 int *const MPU_ADDR_TIME = (int *)0x30000010;
-///// parameters
-int *const VIO_ADDR_trgt = (int *)0x30000020;
-int *const VIO_ADDR_pgin = (int *)0x30000024;
-int *const VIO_ADDR_igin = (int *)0x30000028;
-int *const VIO_ADDR_dgin = (int *)0x3000002c;
-int *const VIO_ADDR_vmin = (int *)0x30000030;
-int *const VIO_ADDR_vmax = (int *)0x30000034;
 ///// CTRL
 int *const MTR_ADDR_ctrl = (int *)0x30000040;
 ///// button
@@ -244,19 +238,21 @@ int *const TARGET_LED    = (int *)0x30000048;
 
 /******************************************************************************************/
 #define FREQ         100  // 100, Operation frequency in Mz
-#define LOOP_HZ     1500  // 200, Hz of main loop
+#define LOOP_HZ      800  // 200, Hz of main loop
 #define PWM_BASE      38  //  40, 
 #define V_MIN          0  //   0, PWM Min
 #define V_MAX        110  // 100, PWM Max (V_MAX + PWM_BASE is the real max)
 #define I_MAX        0.4  // 0.3, 
 #define PWM_GAIN     1.0  // 1.0, 
 #define STOPTHETA     50  //  20, stop angle difference from target
+#define FILTER_GAIN  0.1  // 0.1, Madgwick Filter Gain
 #define LOOP_INIT    500  // 400, 
 /******************************************************************************************/
-#define TARGET       -60  // -71   // default:2.0 : pendulum target angle, horiazon = 0.0
-#define P_GAIN      1200  // 2000  // default:800
-#define I_GAIN      3000  // 3000  // default:200
-#define D_GAIN        50  // 50    // default: 75
+#define TARGET       -65  // -71   // default:2.0 : pendulum target angle, horiazon = 0.0
+#define P_GAIN       1200  // 2000  // default:800
+#define I_GAIN       3000  // 3000  // default:200
+#define D_GAIN         38  // 50    // default: 75
+#define TARGET_GAIN  0.1
 //#define TUNING       1  // enable parameter tuning
 /******************************************************************************************/
 typedef struct parameters
@@ -271,7 +267,7 @@ typedef struct parameters
 } Parameters;
 
 int main() {
-    st7789_reset();
+    pg_lcd_reset();
     Madgwick MadgwickFilter; // MPU6050 mpu;
 
     Parameters p;
@@ -279,9 +275,10 @@ int main() {
     float power, pwm;
     int16_t ax, ay, az, gx, gy, gz;
 
-    int prev_power = 0;
+    float prev_roll = 0;
 
     MadgwickFilter.begin((float)LOOP_HZ);
+    MadgwickFilter.setGain(FILTER_GAIN);
     dt = 1.0 / (float)LOOP_HZ;
 
     unsigned int loops = 0;
@@ -293,8 +290,6 @@ int main() {
     volatile unsigned int button = 0;
     unsigned int pwm_int;
     int param_select = 1;
-    int print_enable = 1;
-    int hold_cnt = 0;
     
     while (1) {
         loops++;
@@ -327,7 +322,13 @@ int main() {
 
         power = p.Kp * P + p.Ki * I + p.Kd * D;
 
-        prev_power = power;
+        if(prev_roll > 0 == roll > 0 && loops % 10 == 0){
+            roll -= TARGET_GAIN;
+        } else if(prev_roll < 0 == roll < 0 && loops % 10 == 0){
+            roll += TARGET_GAIN;
+        }
+        prev_roll = roll;
+        
 
         //pwm = (constrain(fabsf(power), p.Vmin, p.Vmax)); // Note
         pwm = (fabsf(power)>p.Vmax) ? p.Vmax : fabsf(power);
@@ -354,19 +355,12 @@ int main() {
 
         /***** change parameter by bush button *****/
         /****************************************************************************/
-        if (loops%10==0){
+        if (loops%100==0){
             
             button = *(BUTTON_ADDR);  // check button pushing
 
             if (button == 3) {
                 param_select = (param_select==6) ? 1 : param_select+1;
-                hold_cnt++;
-            } else {
-                hold_cnt = 0;
-            }
-
-            if (hold_cnt == 3) {
-                print_enable = (print_enable == 0) ? 1 : 0;
             }
 
             if (param_select==1) { ///// target
@@ -399,80 +393,46 @@ int main() {
         /****************************************************************************/
         if (init) {
             init = 0;
-            st7789_set_pos(0, 0);
-            LCD_prints_color("SBC\n", COLOR_MAGENTA);
-            LCD_prints("rol\n");
-            LCD_prints("pow\n");
-            LCD_prints("PWM\n");
-            LCD_prints("\n");
-            LCD_prints_color("tgt\n",   COLOR_CYAN);
-            LCD_prints_color("Kp\n",   COLOR_CYAN);
-            LCD_prints_color("Ki\n",   COLOR_CYAN);
-            LCD_prints_color("Kd\n",   COLOR_CYAN);
-            LCD_prints_color("bas\n", COLOR_YELLOW);
-            LCD_prints_color("Vmx\n",     COLOR_YELLOW);
-//          LCD_prints("loops\n");  //LCD_prints("loop\n");
-//          LCD_prints("timer\n");
-            LCD_prints("frq\n");
+            pg_lcd_set_pos(0, 0);
+            pg_lcd_prints_color("Self-BCar v3\n", COLOR_MAGENTA);
+            pg_lcd_prints("roll\n");
+            pg_lcd_prints("power\n");
+            pg_lcd_prints("PWM\n");
+            pg_lcd_prints("\n");
+            pg_lcd_prints_color("target\n",   COLOR_CYAN);
+            pg_lcd_prints_color("P_gain\n",   COLOR_CYAN);
+            pg_lcd_prints_color("I_gain\n",   COLOR_CYAN);
+            pg_lcd_prints_color("D_gain\n",   COLOR_CYAN);
+            pg_lcd_prints_color("PWM_Base\n", COLOR_YELLOW);
+            pg_lcd_prints_color("Vmax\n",     COLOR_YELLOW);
+            pg_lcd_prints("loops\n");
+            pg_lcd_prints("timer\n");
+            pg_lcd_prints("freq\n");
         }
         char buf[32];
-        if (print_enable) {
-            int disp_sel = loops % 100;
-            if (disp_sel == 0){
-                st7789_set_pos(4,0); sprintf_(buf, "%2d\n", param_select);    LCD_prints(buf);
-            } else if (disp_sel == 1){
-                st7789_set_pos(4, 1); sprintf_(buf, "%3.1f\n",roll);    LCD_prints(buf);
-            } else if (disp_sel == 2){
-                st7789_set_pos(4, 2); sprintf_(buf, "%4.1f\n",  power); LCD_prints(buf);
-            } else if (disp_sel == 3){
-                st7789_set_pos(4, 3); sprintf_(buf, "%4.1f\n",  pwm);   LCD_prints(buf);
-            } else if (disp_sel == 4){
-                st7789_set_pos(4, 5); sprintf_(buf, "%4.1f\n",p.target);LCD_prints_color(buf, COLOR_CYAN);
-            } else if (disp_sel == 5){
-                st7789_set_pos(4, 6); sprintf_(buf, "%4.1f\n",  p.Kp);  LCD_prints_color(buf, COLOR_CYAN);
-            } else if (disp_sel == 6){
-                st7789_set_pos(4, 7); sprintf_(buf, "%4.1f\n",  p.Ki);  LCD_prints_color(buf, COLOR_CYAN);
-            } else if (disp_sel == 7){
-                st7789_set_pos(4, 8); sprintf_(buf, "%4.1f\n",  p.Kd);  LCD_prints_color(buf, COLOR_CYAN);
-            } else if (disp_sel == 8){
-                st7789_set_pos(4, 9); sprintf_(buf, "%3.1f\n",  p.pwm_base);LCD_prints_color(buf, COLOR_YELLOW);
-            } else if (disp_sel == 9){
-                st7789_set_pos(4,10); sprintf_(buf, "%3.1f\n",  p.Vmax);  LCD_prints_color(buf, COLOR_YELLOW);
-            } else {
-                st7789_set_pos(4,11); sprintf_(buf, "%4d\n", (FREQ * 100000)/(t1 - t2)); LCD_prints(buf); // timer cycle on 100sec  / timer cycle on 100 loop = amount of loop on 1sec
-            }                                                                                                           // } else
-    //        st7789_set_pos(8, 6); sprintf_(buf, "%7.2f\n",  P);    LCD_prints_color(buf, COLOR_CYAN);
-    //        st7789_set_pos(8, 7); sprintf_(buf, "%7.2f\n",  I);    LCD_prints_color(buf, COLOR_CYAN);
-    //        st7789_set_pos(8, 8); sprintf_(buf, "%7.2f\n",  D);    LCD_prints_color(buf, COLOR_CYAN);
-            //st7789_set_pos(5,11); sprintf_(buf, "%10d\n", loops);   LCD_prints(buf);
-            //st7789_set_pos(5,12); sprintf_(buf, "%10d\n", timer);   LCD_prints(buf);
-    //      st7789_set_pos(2,14);
-    //        if (motor_ctrl==0) LCD_prints_color("*** STOP***\n", COLOR_RED);
-    //      if (motor_ctrl==1) LCD_prints_color("*** FWD ***\n", COLOR_CYAN);
-    //      if (motor_ctrl==2) LCD_prints_color("*** REV ***\n", COLOR_BLACK);
-        } else {
-            int disp_sel = loops % 3;
-            if (disp_sel == 0){
-                st7789_set_pos(4, 1); sprintf_(buf, "%3.1f\n",roll);    LCD_prints(buf);
-            } else if (disp_sel == 1){
-                st7789_set_pos(4, 2); sprintf_(buf, "%4.1f\n",  power); LCD_prints(buf);
-            } else {
-                st7789_set_pos(4,11); sprintf_(buf, "%4d\n", (FREQ * 100000)/(t1 - t2)); LCD_prints(buf);
-            }
+
+        if(loops % 10 == 0){
+            if(loops % 11 == 0){pg_lcd_set_pos(13,0); sprintf_(buf, "%2d\n", param_select);    pg_lcd_prints(buf);}
+            if(loops % 11 == 1){pg_lcd_set_pos(8, 1); sprintf_(buf, "%7.2f\n",roll);    pg_lcd_prints(buf);}
+            if(loops % 11 == 2){pg_lcd_set_pos(6, 2); sprintf_(buf, "%9.2f\n",  power); pg_lcd_prints(buf);}
+            if(loops % 11 == 3){pg_lcd_set_pos(6, 3); sprintf_(buf, "%9.2f\n",  pwm);   pg_lcd_prints(buf);}
+            if(loops % 11 == 4){pg_lcd_set_pos(8, 5); sprintf_(buf, "%7.2f\n",p.target);pg_lcd_prints_color(buf, COLOR_CYAN);}
+            if(loops % 11 == 5){pg_lcd_set_pos(8, 6); sprintf_(buf, "%7.2f\n",  p.Kp);  pg_lcd_prints_color(buf, COLOR_CYAN);}
+            if(loops % 11 == 6){pg_lcd_set_pos(8, 7); sprintf_(buf, "%7.2f\n",  p.Ki);  pg_lcd_prints_color(buf, COLOR_CYAN);}
+            if(loops % 11 == 7){pg_lcd_set_pos(8, 8); sprintf_(buf, "%7.2f\n",  p.Kd);  pg_lcd_prints_color(buf, COLOR_CYAN);}
+            if(loops % 11 == 8){pg_lcd_set_pos(8, 9); sprintf_(buf, "%7.2f\n",  p.pwm_base);pg_lcd_prints_color(buf, COLOR_YELLOW);}
+            if(loops % 11 == 9){pg_lcd_set_pos(8,10); sprintf_(buf, "%7.2f\n",  p.Vmax);  pg_lcd_prints_color(buf, COLOR_YELLOW);}
+            pg_lcd_set_pos(5,11); sprintf_(buf, "%10d\n", loops);   pg_lcd_prints(buf);
+            pg_lcd_set_pos(5,12); sprintf_(buf, "%10d\n", timer);   pg_lcd_prints(buf);
+            if(loops % 11 == 10){pg_lcd_set_pos(5,13); sprintf_(buf, "%10d\n", (FREQ * 100000)/(t1 - t2)); pg_lcd_prints(buf);}
+            pg_lcd_set_pos(2,14);
+            if (motor_ctrl==0) pg_lcd_prints_color("*** STOP***\n", COLOR_RED);
+            if (motor_ctrl==1) pg_lcd_prints_color("*** FWD ***\n", COLOR_CYAN);
+            if (motor_ctrl==2) pg_lcd_prints_color("*** REV ***\n", COLOR_BLACK);
         }
         /****************************************************************************/        
         
-#ifdef TUNING ///// Parameter Tuning by VIO
-        p.target = (float)*(VIO_ADDR_trgt) * 0.1;
-        p.Kp     = *(VIO_ADDR_pgin);
-        p.Ki     = *(VIO_ADDR_igin);
-        p.Kd     = *(VIO_ADDR_dgin);
-        p.Vmin   = *(VIO_ADDR_vmin);
-        p.Vmax   = *(VIO_ADDR_vmax);
-#endif
-
         while(1){ ///// delay
-            // FREQ * 1000 = cycle of 1sec on timer [timer_cycle/sec]
             timer = *(MPU_ADDR_TIME);
             if (abs(timer - pre_timer + 1) >= ((FREQ * 1000)/LOOP_HZ)) break;
         }

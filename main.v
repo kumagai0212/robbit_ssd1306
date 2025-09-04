@@ -49,30 +49,7 @@ module main (
     reg  [31:0] r_VIO_igin = 16000; 
     reg  [31:0] r_VIO_dgin = 50;
     reg  [31:0] r_VIO_vmin = 45;
-    reg  [31:0] r_VIO_vmax = 255;
-
-/*
-`ifdef SYNTHESIS
-    vio_0 vio_0 (
-        .clk                (clk                ),
-        .probe_out0         (w_vio0_target      ),
-        .probe_out1         (w_vio1_Pgain       ),
-        .probe_out2         (w_vio2_Igain       ),
-        .probe_out3         (w_vio3_Dgain       ), 
-        .probe_out4         (w_vio4_Vmin        ), 
-        .probe_out5         (w_vio5_Vmax        )
-    );
-    always @(posedge clk) begin
-        r_VIO_trgt <= w_vio0_target;
-        r_VIO_pgin <= w_vio1_Pgain;
-        r_VIO_igin <= w_vio2_Igain;
-        r_VIO_dgin <= w_vio3_Dgain;
-        r_VIO_vmin <= w_vio4_Vmin;
-        r_VIO_vmax <= w_vio5_Vmax;
-    end
-`endif
-*/
-    
+    reg  [31:0] r_VIO_vmax = 255;    
 
 `ifdef SYNTHESIS    
     wire [31:0] w_MPU_ayax, w_MPU_gxaz, w_MPU_gzgy;
@@ -188,7 +165,7 @@ module main (
         .rdata_o(dmem_rdata)   // output reg  [DATA_WIDTH-1:0] 
     );
 
-    wire vmem_we = dbus_we & (dbus_addr[29]);
+    wire vmem_we = dbus_we & (dbus_addr[29]); //0x2.....の2の部分
     wire [15:0] vmem_addr = dbus_addr[15:0];
     wire [2:0] vmem_wdata = dbus_wdata[2:0];
     wire [15:0] vmem_raddr;
@@ -305,6 +282,7 @@ module vmem (
     output wire [ 2:0] rdata_o
 );
 
+    //vmemを二つ用意し片方ずつに詰めることで描画切り替えのロスを軽減する
     reg [2:0] vmem_lo[0:32767];  // vmem
     reg [2:0] vmem_hi[0:32767];  // vmem
     integer i;
@@ -412,7 +390,7 @@ module m_st7789_disp (
             r_en <= (!busy);
         end
 
-    always @(posedge w_clk) if (r_en && !init_done) r_state <= r_state + 1;
+    always @(posedge w_clk) if (r_en && !init_done) r_state <= r_state + 1; //初期化終了後stateのカウント開始
 
     always @(posedge w_clk)
         if (r_en && init_done) begin

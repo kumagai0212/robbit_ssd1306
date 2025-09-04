@@ -156,7 +156,9 @@ char font8x8_basic[128][8] = {
 int back_color = 1; // Blue
 
 void draw_point(uint16_t x, uint16_t y, uint16_t color) {
-    volatile uint16_t *p = (volatile uint16_t *)(0x20000000 + y * 256 + x);
+    //アドレスはバンク(1bit), y座標8bit, x座標8bitの形式
+    //バンクは必ず0なのでバッファリングは使っていない
+    volatile uint16_t *p = (volatile uint16_t *)(0x20000000 + y * 256 + x); 
     *p = color;
 }
 

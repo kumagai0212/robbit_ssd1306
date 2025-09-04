@@ -2,10 +2,11 @@
 /* Self Balancing Car Project since 2025-01      Copyright(c) 2025 Archlab. Science Tokyo */
 /* this code is not verified well                                                         */
 /******************************************************************************************/
+
 `include "config.vh"
 //I2C(センサとFPGAの通信)
 module mpu6050(
-    input clk_i,          //
+    input clk_i,          //12MHz input crystal
     input rst_i,          //reset (active high)
     output [31:0] data1_o, // MMIO
     output [31:0] data2_o, // MMIO
@@ -52,7 +53,7 @@ module mpu6050(
     reg  [15:0] i_sub_addr;
     reg         i_sub_len;
     reg  [23:0] i_byte_len;
-    reg  [7:0]  i_data_write;
+    reg  [15:0]  i_data_write;
     reg         request_transmit;
     wire [7:0]  data_out;
     wire        valid_out;
@@ -78,13 +79,12 @@ module mpu6050(
             cntr <= en_cntr ? cntr + 1 : 0;
             who_am_i_read <= 1'b0;
             case(state)
-                //release sleep mode 
                 SETUP: begin
                     slave_addr <= {I2C_ADDR, 1'b0};     //LSB denotes write
                     i_sub_addr <= 16'h6B;               //Register address is 0x6B for Device ID
                     i_sub_len <= 1'b0;                  //Denotes reg addr is 8 bit
                     i_byte_len <= 23'd1;                //Denotes 1 bytes to read
-                    i_data_write <= 8'b0;               //Write 0000_0000
+                    i_data_write <= 16'b0;               //Write 0000_0000
                     state <= WRITE_REQ;
                     request_transmit <= 1'b1;
                 end
@@ -110,7 +110,7 @@ module mpu6050(
                         i_sub_addr <= 16'h75;               //Register address is 0x75 for WHO AM I
                         i_sub_len <= 1'b0;                  //Denotes reg addr is 8 bit
                         i_byte_len <= 23'd1;                //Denotes 1 bytes to read
-                        i_data_write <= 8'b0;               //Nothing to write, this is a read
+                        i_data_write <= 16'b0;               //Nothing to write, this is a read
                         state <= WHO_READ_REQ;
                         request_transmit <= 1'b1;
                         read_bytes <= 0;
@@ -148,7 +148,7 @@ module mpu6050(
                         i_sub_addr <= 16'h3B;               //Register address is 0x3B for ACCEL_XOUT_H
                         i_sub_len <= 1'b0;                  //Denotes reg addr is 8 bit
                         i_byte_len <= 23'd14;                //Denotes 14 bytes to read
-                        i_data_write <= 8'b0;               //Nothing to write, this is a read
+                        i_data_write <= 16'b0;               //Nothing to write, this is a read
                         state <= READ_REQ;
                         request_transmit <= 1'b1;
                         read_bytes <= 0;
@@ -218,7 +218,7 @@ module mpu6050(
     end
 
     //Instantiate daughter modules 
-    i2c_master i_i2c_master(.i_clk          (clk_i),                    //input clock CLK_FREQ_MHZ
+    i2c_master i_i2c_master(.i_clk          (clk_i),                    //input clock to the module @100MHz (or whatever crystal you have on the board)
                             .reset_n        (!rst_i),                  //reset for creating a known start condition
                             .i_addr_w_rw    (slave_addr),       //7 bit address, LSB is the read write bit, with 0 being write, 1 being read
                             .i_sub_addr     (i_sub_addr),        //contains sub addr to send to slave, partition is decided on bit_sel
@@ -243,14 +243,41 @@ module mpu6050(
 endmodule
 
 
-//i2c_master module excluding multi-bit write
-module i2c_master(input             i_clk,              //input clock CLK_FREQ_MHZ
+
+/*
+ * Author: Chance Reimer
+ * Date: 4/12/2020
+ **********************************************************************************************************************************************************
+ * Purpose: Create I2C Master used for writing and reading addresses from the device. Camera Control Interface (CCI) is built off of fast I2C (40KHz clock)
+ *          This master module must be fed a 100MHz clock, and must be given the information to send. Any different input clocks will require modification
+ *          to the clock divider.
+ **********************************************************************************************************************************************************
+ * Notes:   * For writing, this module expects the number of reads and writes to be explicit, i.e, how long until termination
+ *          * Note that all $display is non-sythesizable, and is removed during synthesis, no need to comment out
+ *          * Second Note: This code doesn't currently monitor if the lines are busy, therefore not multimaster friendly
+ **********************************************************************************************************************************************************
+ * Specific info:
+ *          * We are targeting ADT7420, look at minimum hold time for start, stop, and data hold times
+ *          * For start indication need 0.6 uS or 60 clocks of 100MHz, before negedge of idle to first low of scl (minimum so this time could be immediate)
+ *          * For stop indication need 0.6us or 60 clocks of 100MHz,  before going low to high on sda
+ *          * Want at least 0.02us for data setup time, which is 2 clock cycles after negedge of scl
+ *          * Finally, for data hld time (before we change clock) minumum is 0.03 second before posedge scl, which is 3 clock cycles
+ * 
+ **********************************************************************************************************************************************************
+ * How it works: The input clock is 100MHz for this module, and the output scl is tied to the clock line only during transmission
+ *               SDA line only changes on negedge of 400kHz clock
+ *               SCL line is tied directly to the 400kHz clock generated by this module
+ */
+
+//`define DEBUG
+//`timescale 1fs/1fs
+module i2c_master(input             i_clk,              //input clock to the module @100MHz (or whatever crystal you have on the board)
                   input             reset_n,            //reset for creating a known start condition
                   input      [7:0]  i_addr_w_rw,        //7 bit address, LSB is the read write bit, with 0 being write, 1 being read
                   input      [15:0] i_sub_addr,         //contains sub addr to send to slave, partition is decided on bit_sel
                   input             i_sub_len,          //denotes whether working with an 8 bit or 16 bit sub_addr, 0 is 8bit, 1 is 16 bit
                   input      [23:0] i_byte_len,         //denotes whether a single or sequential read or write will be performed (denotes number of bytes to read or write)
-                  input      [7:0]  i_data_write,       //Data to write if performing write action
+                  input      [15:0]  i_data_write,       //Data to write if performing write action
                   input             req_trans,          //denotes when to start a new transaction
                   
                   /** For Reads **/
@@ -281,7 +308,7 @@ module i2c_master(input             i_clk,              //input clock CLK_FREQ_M
                   output reg [2:0]  cntr,
                   output reg [7:0]  byte_sr,
                   output reg        read_sub_addr_sent_flag,
-                  output reg [7:0]  data_to_write,
+                  output reg [15:0]  data_to_write,
                   output reg [7:0]  data_in_sr,
                   
                   //400KHz clock generation
@@ -311,22 +338,18 @@ localparam [3:0] IDLE        = 4'd0,
                  
                  READ        = 4'd5,
                  WRITE       = 4'd6,
-                 //GRAB_DATA   = 4'd7,
+                 GRAB_DATA   = 4'd7,
                  ACK_NACK_RX = 4'd8,
                  ACK_NACK_TX = 4'd9,
                  STOP        = 4'hA,
                  RELEASE_BUS = 4'hB;
-                 
-localparam [15:0] DIV_CLK = (`CLK_FREQ_MHZ*1_000_000)/(400_000*2);
-localparam [7:0]  //START_IND_SETUP  = 120,
-                  START_IND_HOLD   = 95,
-                  DATA_SETUP_TIME  = 2;
-                  //DATA_HOLD_TIME   = 40,//18,
-                  //STOP_IND_SETUP   = 95;
 
-localparam [7:0] START_IND_SETUP  = (600 * (`CLK_FREQ_MHZ*1_000_000 / 1_000)) / 1_000_000,
-                 DATA_HOLD_TIME   = (30 * (`CLK_FREQ_MHZ*1_000)) / 1_000_000,
-                 STOP_IND_SETUP   = (600 * (`CLK_FREQ_MHZ*1_000)) / 1_000_000;
+localparam [15:0] DIV_CLK = (`CLK_FREQ_MHZ*1_000_000)/(400_000*2);
+localparam [7:0]  START_IND_SETUP  = 120,
+                  START_IND_HOLD   = 95,
+                  DATA_SETUP_TIME  = 2,
+                  DATA_HOLD_TIME   = 40,//18,
+                  STOP_IND_SETUP   = 95;
                   
 reg [3:0]  state;
 reg [3:0]  next_state;
@@ -342,7 +365,7 @@ reg [23:0] num_byte_sent;
 reg [2:0]  cntr;
 reg [7:0]  byte_sr;
 reg        read_sub_addr_sent_flag;
-reg [7:0]  data_to_write;
+reg [15:0]  data_to_write;
 reg [7:0]  data_in_sr;
 
 //For generation of 400KHz clock
@@ -378,8 +401,6 @@ always@(posedge i_clk or negedge reset_n) begin
     end
 end
 
-
-
 //Main FSM
 always@(posedge i_clk or negedge reset_n) begin
     if(!reset_n) begin
@@ -397,24 +418,34 @@ always@(posedge i_clk or negedge reset_n) begin
     else begin
         valid_out <= 1'b0;
         case(state)
-           
+            /***
+             * State: IDLE
+             * Purpose: Moniter the master of this module's readiness to begin a new transaction
+             * How it works: clock generation of 400KHz clock is directly tied to beginning the enable line.
+             *               The 400KHz clock's cycle begins at high, 125 100MHz clock cyles pass before it is driven low,
+             *               therefore next state will seek to drive sda line low, signaling a start bit.
+             */
             IDLE: begin
                 if(req_trans & !busy) begin
-                    
+                    //set busy
                     busy <= 1'b1;
+                    //Set FSM in motion
                     state <= START;
                     next_state <= SLAVE_ADDR;
                     
+                    //Set all master inputs to local registers to modify and or reference later
                     addr <= i_addr_w_rw;
                     rw <= i_addr_w_rw[0];
                     sub_addr <= i_sub_len ? i_sub_addr : {i_sub_addr[7:0], 8'b0};
                     sub_len <= i_sub_len;
                     data_to_write <= i_data_write;
                     byte_len <= i_byte_len;
-              
+
+                    //begin the 400kHz generation                    
                     en_scl <= 1'b1;
                     reg_sda_o <= 1'b1;
-            
+                    
+                    //Reset flags and or counters
                     nack <= 1'b0;  
                     read_sub_addr_sent_flag <= 1'b0;
                     num_byte_sent <= 0;
@@ -422,6 +453,14 @@ always@(posedge i_clk or negedge reset_n) begin
                 end
             end
             
+            /***
+             * State: START
+             * Purpose: Enable the start signal and move to next appropriate address
+             * How it works: Since this will only be utilized when starting a write or read,
+             *               we know that if read_sub_addr_sent_flag is high, then we are performing a
+             *               read, and that information would have been sent in the input addr. Else,
+             *               even if it was a write, it does not matter.
+             */
             START: begin
                 if(scl_prev & scl_curr & clk_i2c_cntr == START_IND_SETUP) begin   //check that scl is high, and that a necessary wait time is held
                     reg_sda_o <= 1'b0;                                       //set start bit for negedge of clock, and toggle for the clock to begin
@@ -431,6 +470,11 @@ always@(posedge i_clk or negedge reset_n) begin
                 end
             end
             
+            /***
+             * State: restart
+             * Purpose: To toggle a repeat start
+             * How it works: Must await the negedge of clk, and drive the line high.
+             */
             RESTART: begin
                 if(!scl_curr & scl_prev) begin
                     reg_sda_o <= 1'b1;              //Set line high
@@ -450,6 +494,13 @@ always@(posedge i_clk or negedge reset_n) begin
                 end
             end
             
+            /***
+             * State: SLAVE_ADDR
+             * Purpose: Write slave addr and based on state of system, move to sub_addr or read
+             * How it works: We know that this state will go to either read or to writing the sub addr.
+             *               If we reach this state again, the flag will be set, and we know we are performing
+             *               a read. The setup time is inconsequential, simply need to account for hold time
+             */
             SLAVE_ADDR: begin
                 //When scl has fallen, we can change sda 
                 if(byte_sent & cntr[0]) begin
@@ -477,6 +528,14 @@ always@(posedge i_clk or negedge reset_n) begin
                 end
             end
             
+            /***
+             * State: Sub_addr
+             * Purpose: to grab a sub address
+             * How it Works: Send out the MSB of the sub_addr. If it is 16 bit sub_addr, toggle the flag,
+             *               and then send MSB after receiving ACK. Once this state has finished sending
+             *               sub addr, set the associated flag high, so other states may move to appropriate
+             *               states.
+             */
             SUB_ADDR: begin
                 if(byte_sent & cntr[0]) begin
                     if(sub_len) begin                       //1 for 16 bit
@@ -488,7 +547,7 @@ always@(posedge i_clk or negedge reset_n) begin
                     end
                     else begin
                         next_state <= rw ? RESTART : WRITE;   //move to appropriate state
-                        byte_sr <= rw ? byte_sr : data_to_write; //if write, want to setup the data to write to device
+                        byte_sr <= rw ? byte_sr : data_to_write[7:0]; //if write, want to setup the data to write to device
                         read_sub_addr_sent_flag <= 1'b1;    //For dictating state of machine
                         $display("DUT: I2C MASTER | TIMESTAMP: %t | MESSAGE: SUB ADDR SENT", $time);
                     end
@@ -514,6 +573,13 @@ always@(posedge i_clk or negedge reset_n) begin
                 end
             end
             
+            /***
+             * State: Reads
+             * Purpose: Read 1 byte messages that are set on posedge of i2c_clk
+             * How it Works: Need to read all 8 bits, on posedge of clock. SDA will be
+             *               stable high before this occurs, thus it's fine to grab sda_prev,
+             *               which is synchronous to i_clk. Every 
+             */
             READ: begin
                 if(byte_sent) begin
                     byte_sent <= 1'b0;          //reset flag
@@ -542,14 +608,19 @@ always@(posedge i_clk or negedge reset_n) begin
                 end
             end
             
+            /***
+             * State: Write
+             * Purpose: Write specified data words starting from address and incrementing by 1
+             * How it Works: Simply send data out 1 byte at a time, with corresponding acks form slave.
+             *               When all bytes are written, quit comms.
+             */
             WRITE: begin
                 if(byte_sent & cntr[0]) begin
                     cntr <= 0;
                     byte_sent <= 1'b0;
                     state <= ACK_NACK_RX;
                     reg_sda_o <= 1'bz;
-                    //next_state <= (num_byte_sent == byte_len-1) ? STOP : GRAB_DATA;
-                    next_state <= STOP;  //only 1bit write
+                    next_state <= (num_byte_sent == byte_len-1) ? STOP : GRAB_DATA;
                     num_byte_sent <= num_byte_sent + 1'b1;
                     grab_next_data <= 1'b1;
                     $display("DUT: I2C MASTER | TIMESTAMP: %t | MESSAGE: WRITE BYTE #%d SENT!", $time, num_byte_sent);
@@ -570,17 +641,26 @@ always@(posedge i_clk or negedge reset_n) begin
                 end
             end
             
-            //今回は1bitの書き込み（スリープモードの解除だけを行う）のためいらないステートな可能性あり
-            // GRAB_DATA: begin
-            //     if(grab_next_data) begin
-            //         grab_next_data <= 1'b0;
-            //     end
-            //     else begin
-            //         state <= WRITE;
-            //         byte_sr <= i_data_write;
-            //     end
-            // end
+            /***
+             * State: GRAB_DATA
+             * Purpose: Grab next 8 bit segment as needed
+             */
+            GRAB_DATA: begin
+                if(grab_next_data) begin
+                    grab_next_data <= 1'b0;
+                end
+                else begin
+                    state <= WRITE;
+                    byte_sr <= data_to_write[15:8];
+                end
+            end
             
+            /***
+             * State: ACK_NACK_RX
+             * Purpose: Receive ack_nack from slave
+             * How it works: sda is already freed, simply look at posedges of scl, and look at data
+             *               remember low is considered an ack, and high is a nack
+             */
             ACK_NACK_RX: begin
                 if(!scl_prev & scl_curr) begin
                     scl_is_high <= 1'b1;
@@ -605,6 +685,12 @@ always@(posedge i_clk or negedge reset_n) begin
                 end
             end
             
+            /***
+             * State: ACK_NACK_TX
+             * Purpose: Take hold of SDA to acknowledge the read
+             * How it works: On first negedge, since previous state will move on posedge, 
+             *               pull the line low for an ack. On second negedge, release sda.
+             */
             ACK_NACK_TX: begin
                 if(!scl_curr & scl_prev) begin
                     scl_is_low <= 1'b1;
@@ -625,6 +711,11 @@ always@(posedge i_clk or negedge reset_n) begin
                 end
             end
             
+            /***
+             * State: STOP
+             * Purpose: Pulls bus low on negedge, and waits for scl to be high
+             *          drive sda to high from low, which is stop indication
+             */
             STOP: begin 
                 if(!scl_curr & scl_prev & !rw) begin //negedge only if we are writing
                     reg_sda_o <= 1'b0;               //Set to low
@@ -646,6 +737,11 @@ always@(posedge i_clk or negedge reset_n) begin
                 end
             end
             
+            /***
+             * State: Release bus
+             * Purpose: Release the bus
+             * How it works: Turn off 400KHz out and release the sda line, go back to idle
+             */
             RELEASE_BUS: begin
                 if(clk_i2c_cntr == DIV_CLK-3) begin
                     en_scl <= 1'b0;
